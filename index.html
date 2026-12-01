@@ -1,0 +1,1935 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CryoScreen AI — Resume Screening System (TF-IDF · NLP · Sentence Transformers)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      --ice-bg-1: #edf6fc;
+      --ice-bg-2: #e2effa;
+      --ice-bg-3: #edf2fd;
+      --frost-surface: rgba(255, 255, 255, 0.62);
+      --frost-surface-strong: rgba(255, 255, 255, 0.78);
+      --frost-border: rgba(255, 255, 255, 0.85);
+      --frost-border-subtle: rgba(148, 197, 232, 0.35);
+      --cold-shadow: 0 12px 32px -12px rgba(14, 116, 144, 0.14), 0 4px 12px -4px rgba(30, 58, 138, 0.06);
+      --ink-primary: #0f172a;
+      --ink-secondary: #334155;
+      --ink-muted: #64748b;
+      --accent-cerulean: #0284c7;
+      --accent-cyan: #0891b2;
+      --accent-indigo: #4f46e5;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: var(--ink-primary);
+      background: linear-gradient(135deg, var(--ice-bg-1) 0%, var(--ice-bg-2) 50%, var(--ice-bg-3) 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* Ambient Light Cold Orbs for Glassmorphism Depth */
+    .ambient-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .orb {
+      position: absolute;
+      border-radius: 9999px;
+      filter: blur(80px);
+      opacity: 0.65;
+    }
+
+    .orb-1 {
+      width: 440px;
+      height: 440px;
+      top: -110px;
+      left: -90px;
+      background: radial-gradient(circle, #bae6fd 0%, rgba(186, 230, 253, 0) 70%);
+    }
+
+    .orb-2 {
+      width: 520px;
+      height: 520px;
+      top: 120px;
+      right: -130px;
+      background: radial-gradient(circle, #c7d2fe 0%, rgba(199, 210, 254, 0) 70%);
+    }
+
+    .orb-3 {
+      width: 460px;
+      height: 460px;
+      bottom: -140px;
+      left: 32%;
+      background: radial-gradient(circle, #a5f3fc 0%, rgba(165, 243, 252, 0) 72%);
+    }
+
+    /* Glassmorphic Surfaces */
+    .glass {
+      background: var(--frost-surface);
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      border: 1px solid var(--frost-border);
+      box-shadow: var(--cold-shadow);
+    }
+
+    .glass-strong {
+      background: var(--frost-surface-strong);
+      backdrop-filter: blur(22px) saturate(175%);
+      -webkit-backdrop-filter: blur(22px) saturate(175%);
+      border: 1px solid rgba(255, 255, 255, 0.92);
+      box-shadow: var(--cold-shadow);
+    }
+
+    .glass-inset {
+      background: rgba(241, 248, 254, 0.72);
+      border: 1px solid var(--frost-border-subtle);
+    }
+
+    .glass-nav-btn {
+      transition: all 0.2s ease;
+    }
+
+    .glass-nav-btn.active {
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.14), rgba(79, 70, 229, 0.12));
+      color: #0369a1;
+      border: 1px solid rgba(14, 165, 233, 0.35);
+      box-shadow: 0 4px 12px -4px rgba(2, 132, 199, 0.2);
+    }
+
+    .glass-nav-btn:not(.active):hover {
+      background: rgba(255, 255, 255, 0.65);
+      color: #0f172a;
+    }
+
+    /* Custom Cold Range Slider */
+    input[type="range"].ice-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 6px;
+      border-radius: 9999px;
+      background: rgba(148, 163, 184, 0.25);
+      outline: none;
+    }
+
+    input[type="range"].ice-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #0284c7, #06b6d4);
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.35);
+      cursor: pointer;
+    }
+
+    .code-font {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .candidate-card {
+      transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    }
+
+    .candidate-card:hover {
+      transform: translateY(-1px);
+      border-color: rgba(14, 165, 233, 0.45);
+    }
+
+    .candidate-card.selected {
+      border-color: rgba(2, 132, 199, 0.65);
+      background: rgba(255, 255, 255, 0.84);
+      box-shadow: 0 12px 28px -10px rgba(2, 132, 199, 0.24);
+    }
+
+    .pipeline-node.active {
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.16), rgba(6, 182, 212, 0.14));
+      border-color: rgba(2, 132, 199, 0.55);
+      box-shadow: 0 8px 20px -8px rgba(2, 132, 199, 0.28);
+    }
+
+    /* Subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(226, 239, 250, 0.4);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.3);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(2, 132, 199, 0.45);
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-sky-200 selection:text-slate-900">
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <div class="relative z-10 min-h-screen flex flex-col">
+    <!-- Top Glassmorphic Header -->
+    <header class="sticky top-0 z-30 px-4 sm:px-6 pt-3 pb-2">
+      <div class="max-w-7xl mx-auto glass-strong rounded-2xl px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 via-cyan-500 to-indigo-500 flex items-center justify-center text-white shadow-md shadow-sky-500/20 shrink-0">
+            <i data-lucide="cpu" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900">CryoScreen AI</h1>
+              <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-100/80 text-sky-800 border border-sky-200/80">
+                TF-IDF · NLP · SBERT
+              </span>
+            </div>
+            <p class="text-xs text-slate-500">AI-Based Resume Screening &amp; Semantic Candidate Matching Engine</p>
+          </div>
+        </div>
+
+        <!-- Primary Navigation Tabs -->
+        <nav class="flex items-center gap-1.5 overflow-x-auto max-w-full py-0.5" aria-label="Main navigation">
+          <button type="button" data-tab="screener" class="glass-nav-btn active px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-slate-700 flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="scan-search" class="w-4 h-4"></i>
+            <span>Live Screener</span>
+          </button>
+          <button type="button" data-tab="analytics" class="glass-nav-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+            <span>Model Analytics</span>
+          </button>
+          <button type="button" data-tab="architecture" class="glass-nav-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="layers" class="w-4 h-4"></i>
+            <span>ML Architecture</span>
+          </button>
+          <button type="button" data-tab="references" class="glass-nav-btn px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium text-slate-600 flex items-center gap-1.5 whitespace-nowrap">
+            <i data-lucide="book-open" class="w-4 h-4"></i>
+            <span>References</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-5">
+      <!-- KPI Summary Strip -->
+      <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4" aria-label="Screening summary metrics">
+        <div class="glass rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Resumes Indexed</p>
+            <p id="kpi-count" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+            <p id="kpi-strong-count" class="text-[11px] text-sky-700 font-medium mt-0.5">0 Strong Matches</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-sky-100/80 text-sky-700 flex items-center justify-center">
+            <i data-lucide="files" class="w-5 h-5"></i>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Top Hybrid Score</p>
+            <p id="kpi-top-score" class="text-2xl font-bold text-slate-900 mt-0.5">0%</p>
+            <p id="kpi-top-name" class="text-[11px] text-cyan-700 font-medium mt-0.5 truncate max-w-[140px]">—</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-cyan-100/80 text-cyan-700 flex items-center justify-center">
+            <i data-lucide="award" class="w-5 h-5"></i>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">JD Skills Detected</p>
+            <p id="kpi-jd-skills" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+            <p class="text-[11px] text-indigo-700 font-medium mt-0.5">NLP Entity Extractor</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-indigo-100/80 text-indigo-700 flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-5 h-5"></i>
+          </div>
+        </div>
+
+        <div class="glass rounded-2xl p-4 flex items-center justify-between">
+          <div>
+            <p class="text-xs font-medium text-slate-500">Corpus Vocabulary</p>
+            <p id="kpi-vocab" class="text-2xl font-bold text-slate-900 mt-0.5">0</p>
+            <p class="text-[11px] text-slate-500 font-medium mt-0.5">TF-IDF + 12-d Semantic</p>
+          </div>
+          <div class="w-10 h-10 rounded-xl bg-slate-200/70 text-slate-700 flex items-center justify-center">
+            <i data-lucide="sigma" class="w-5 h-5"></i>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 1: LIVE SCREENER ==================== -->
+      <section id="tab-screener" class="tab-panel space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <!-- Left Column: JD Input + Resume Upload + Model Weights -->
+          <div class="lg:col-span-5 space-y-4">
+            <!-- Job Description Card -->
+            <div class="glass rounded-2xl p-4 sm:p-5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="briefcase" class="w-4 h-4 text-sky-600"></i>
+                  <h2 class="text-sm font-semibold text-slate-900">Target Job Description</h2>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" data-jd-preset="ml" class="jd-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-100/90 text-sky-800 border border-sky-200 hover:bg-sky-200/70 transition">ML / NLP</button>
+                  <button type="button" data-jd-preset="fullstack" class="jd-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/70 text-slate-600 border border-slate-200/80 hover:bg-sky-50 transition">Full-Stack</button>
+                  <button type="button" data-jd-preset="data" class="jd-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/70 text-slate-600 border border-slate-200/80 hover:bg-sky-50 transition">Data / BI</button>
+                </div>
+              </div>
+
+              <textarea id="jd-input" rows="6" class="w-full glass-inset rounded-xl p-3 text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400/60 resize-y leading-relaxed" placeholder="Paste or edit the target job description here..."></textarea>
+
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Extracted JD Skills</span>
+                  <span id="jd-token-count" class="text-[11px] text-slate-500">0 tokens</span>
+                </div>
+                <div id="jd-skills-tags" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+
+            <!-- Resume Upload & Intake Card -->
+            <div class="glass rounded-2xl p-4 sm:p-5 space-y-3">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="upload-cloud" class="w-4 h-4 text-cyan-600"></i>
+                  <h2 class="text-sm font-semibold text-slate-900">Resume Intake</h2>
+                </div>
+                <button type="button" id="open-paste-modal-btn" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-600 to-cyan-600 text-white shadow-sm hover:from-sky-700 hover:to-cyan-700 transition">
+                  <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                  <span>Paste Resume</span>
+                </button>
+              </div>
+
+              <label id="dropzone" for="resume-file-input" class="block border-2 border-dashed border-sky-300/80 bg-sky-50/40 hover:bg-sky-50/80 rounded-xl p-4 text-center cursor-pointer transition">
+                <input id="resume-file-input" type="file" accept=".txt,.md,.csv,.json" multiple class="hidden" />
+                <div class="flex flex-col items-center gap-1">
+                  <i data-lucide="file-up" class="w-6 h-6 text-sky-600"></i>
+                  <p class="text-xs font-medium text-slate-700">Drop resume files here or <span class="text-sky-700 underline">browse</span></p>
+                  <p class="text-[11px] text-slate-500">Supports .txt, .md, .csv, .json (multi-file batch upload)</p>
+                </div>
+              </label>
+
+              <div class="flex items-center justify-between pt-1">
+                <button type="button" id="reset-samples-btn" class="text-xs font-medium text-slate-600 hover:text-sky-700 flex items-center gap-1 transition">
+                  <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                  <span>Reset Sample Pool</span>
+                </button>
+                <button type="button" id="export-csv-btn" class="text-xs font-semibold text-sky-700 hover:text-sky-900 flex items-center gap-1 transition">
+                  <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                  <span>Export Ranked CSV</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Hybrid Model Weights & Fairness Controls -->
+            <div class="glass rounded-2xl p-4 sm:p-5 space-y-4">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <i data-lucide="sliders-horizontal" class="w-4 h-4 text-indigo-600"></i>
+                  <h2 class="text-sm font-semibold text-slate-900">Hybrid Scoring Weights</h2>
+                </div>
+                <span class="text-[11px] font-medium text-slate-500">Auto-normalized to 100%</span>
+              </div>
+
+              <div class="space-y-3">
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">TF-IDF Lexical Cosine</span>
+                    <span id="weight-tfidf-label" class="font-semibold text-sky-700">30%</span>
+                  </div>
+                  <input id="weight-tfidf" type="range" min="0" max="100" value="30" class="ice-slider w-full" />
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">Sentence Transformer Semantic</span>
+                    <span id="weight-semantic-label" class="font-semibold text-indigo-700">45%</span>
+                  </div>
+                  <input id="weight-semantic" type="range" min="0" max="100" value="45" class="ice-slider w-full" />
+                </div>
+
+                <div>
+                  <div class="flex justify-between text-xs mb-1">
+                    <span class="font-medium text-slate-700">NLP Skill &amp; Entity Overlap</span>
+                    <span id="weight-skills-label" class="font-semibold text-cyan-700">25%</span>
+                  </div>
+                  <input id="weight-skills" type="range" min="0" max="100" value="25" class="ice-slider w-full" />
+                </div>
+              </div>
+
+              <div class="pt-2 border-t border-sky-200/60 flex items-center justify-between gap-3">
+                <div>
+                  <p class="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    <i data-lucide="shield-check" class="w-3.5 h-3.5 text-cyan-600"></i>
+                    <span>Blind Screening Mode</span>
+                  </p>
+                  <p class="text-[11px] text-slate-500">Masks candidate PII (names, emails, phone) for bias mitigation</p>
+                </div>
+                <button type="button" id="blind-mode-toggle" role="switch" aria-checked="false" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-slate-300 transition-colors duration-200 focus:outline-none">
+                  <span id="blind-mode-knob" class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 translate-x-0"></span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Ranked Leaderboard + Deep Inspector -->
+          <div class="lg:col-span-7 space-y-4">
+            <!-- Ranked Candidate List -->
+            <div class="glass rounded-2xl p-4 sm:p-5 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="text-sm sm:text-base font-semibold text-slate-900">Ranked Candidate Matches</h2>
+                  <p class="text-xs text-slate-500">Click any candidate to inspect TF-IDF vectors, semantic clusters, and skill gaps</p>
+                </div>
+                <div class="flex items-center gap-2">
+                  <select id="tier-filter" aria-label="Filter by match tier" class="glass-inset rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-sky-400/50">
+                    <option value="all">All Tiers</option>
+                    <option value="strong">Strong Match (&ge;72%)</option>
+                    <option value="moderate">Moderate Match (48–71%)</option>
+                    <option value="partial">Partial Match (&lt;48%)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="candidate-leaderboard" class="space-y-2.5"></div>
+            </div>
+
+            <!-- Deep Candidate Inspector -->
+            <div id="candidate-inspector" class="glass-strong rounded-2xl p-4 sm:p-5 space-y-4">
+              <!-- Populated dynamically -->
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: MODEL ANALYTICS ==================== -->
+      <section id="tab-analytics" class="tab-panel hidden space-y-5">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <div class="glass rounded-2xl p-4 sm:p-5">
+            <div class="mb-3">
+              <h2 class="text-sm sm:text-base font-semibold text-slate-900">Score Decomposition by Candidate</h2>
+              <p class="text-xs text-slate-500">Comparison of TF-IDF Cosine, Sentence-Transformer Semantic, Skill Overlap, and Hybrid Score</p>
+            </div>
+            <div class="relative h-72">
+              <canvas id="chart-decomposition"></canvas>
+            </div>
+          </div>
+
+          <div class="glass rounded-2xl p-4 sm:p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-sm sm:text-base font-semibold text-slate-900">Semantic Capability Radar</h2>
+                <p class="text-xs text-slate-500">Selected candidate vs. Job Description across 6 NLP domains</p>
+              </div>
+              <select id="analytics-candidate-select" aria-label="Select candidate for radar chart" class="glass-inset rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none"></select>
+            </div>
+            <div class="relative h-72">
+              <canvas id="chart-radar"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-6 glass rounded-2xl p-4 sm:p-5">
+            <div class="mb-3">
+              <h2 class="text-sm sm:text-base font-semibold text-slate-900">Top Job Description TF-IDF Weights</h2>
+              <p class="text-xs text-slate-500">Highest discriminative terms after stop-word removal &amp; smooth IDF weighting</p>
+            </div>
+            <div class="relative h-72">
+              <canvas id="chart-tfidf-terms"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 glass rounded-2xl p-4 sm:p-5 flex flex-col justify-between space-y-3">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-slate-900">Live Cosine Similarity &amp; Vector Audit</h2>
+              <p class="text-xs text-slate-500">Exact L2-normalized dot product metrics computed across your active corpus</p>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="border-b border-sky-200/80 text-slate-500">
+                    <th class="py-2 pr-2 font-semibold">Candidate</th>
+                    <th class="py-2 px-2 font-semibold">TF-IDF Cos</th>
+                    <th class="py-2 px-2 font-semibold">Semantic Cos</th>
+                    <th class="py-2 px-2 font-semibold">Skills</th>
+                    <th class="py-2 pl-2 font-semibold text-right">Hybrid</th>
+                  </tr>
+                </thead>
+                <tbody id="analytics-matrix-body" class="divide-y divide-sky-100/80 text-slate-700"></tbody>
+              </table>
+            </div>
+
+            <div class="glass-inset rounded-xl p-3 text-xs text-slate-600 space-y-1">
+              <p class="font-semibold text-slate-800">Mathematical Formulation (L2-Normalized Cosine):</p>
+              <p class="code-font text-[11px] text-sky-900">cos(d, q) = (v_d · v_q) / (||v_d||₂ · ||v_q||₂) = Σ (w_d,i × w_q,i)</p>
+              <p class="text-[11px] text-slate-500">Smoothed IDF follows scikit-learn convention: <span class="code-font">idf(t) = ln((1 + N) / (1 + df(t))) + 1</span>.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: ML ARCHITECTURE ==================== -->
+      <section id="tab-architecture" class="tab-panel hidden space-y-5">
+        <!-- Interactive 6-Stage Pipeline -->
+        <div class="glass rounded-2xl p-4 sm:p-5 space-y-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">End-to-End Hybrid NLP &amp; ML Pipeline</h2>
+            <p class="text-xs text-slate-500">Select any pipeline stage to inspect its algorithms, math formulation, and production tooling</p>
+          </div>
+
+          <div id="pipeline-steps" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5"></div>
+
+          <div id="pipeline-detail" class="glass-inset rounded-2xl p-4 space-y-2"></div>
+        </div>
+
+        <!-- Model Comparison & Evaluation Framework -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div class="lg:col-span-7 glass rounded-2xl p-4 sm:p-5 space-y-3">
+            <h2 class="text-sm sm:text-base font-semibold text-slate-900">Representation &amp; Retrieval Model Comparison</h2>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr class="border-b border-sky-200/80 text-slate-500">
+                    <th class="py-2 pr-2 font-semibold">Component</th>
+                    <th class="py-2 px-2 font-semibold">Vector Space</th>
+                    <th class="py-2 px-2 font-semibold">Strength</th>
+                    <th class="py-2 pl-2 font-semibold">Limitation</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-sky-100/80 text-slate-700">
+                  <tr>
+                    <td class="py-2.5 pr-2 font-semibold text-sky-900">TF-IDF (Sparse)</td>
+                    <td class="py-2.5 px-2">High-dim sparse n-grams</td>
+                    <td class="py-2.5 px-2">Exact keyword precision, fast &amp; transparent term weights</td>
+                    <td class="py-2.5 pl-2">Misses synonyms &amp; contextual phrasing</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-2 font-semibold text-cyan-900">spaCy NER (NLP)</td>
+                    <td class="py-2.5 px-2">Labeled token spans</td>
+                    <td class="py-2.5 px-2">Extracts structured skills, orgs, education, PII for redaction</td>
+                    <td class="py-2.5 pl-2">Requires domain tuning for niche tech taxonomies</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-2 font-semibold text-indigo-900">Sentence-BERT Bi-Encoder</td>
+                    <td class="py-2.5 px-2">384-d dense (<span class="code-font">all-MiniLM-L6-v2</span>)</td>
+                    <td class="py-2.5 px-2">Captures semantic meaning; ~5s vs ~65h for 10k pairs in BERT</td>
+                    <td class="py-2.5 pl-2">Less interpretable per-token than TF-IDF</td>
+                  </tr>
+                  <tr>
+                    <td class="py-2.5 pr-2 font-semibold text-slate-900">Cross-Encoder Reranker</td>
+                    <td class="py-2.5 px-2">Joint pair attention</td>
+                    <td class="py-2.5 px-2">Highest accuracy when reranking top-K bi-encoder shortlist</td>
+                    <td class="py-2.5 pl-2">Computationally heavy on full corpus; best for stage-2</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 glass rounded-2xl p-4 sm:p-5 space-y-3">
+            <h2 class="text-sm sm:text-base font-semibold text-slate-900">Evaluation Metrics &amp; Ethical AI</h2>
+            <div class="space-y-2.5 text-xs text-slate-700">
+              <div class="glass-inset rounded-xl p-3">
+                <p class="font-semibold text-sky-900">NDCG@K (Normalized Discounted Cumulative Gain)</p>
+                <p class="mt-0.5 text-slate-600">Measures ranking quality from 0 to 1 by dividing DCG by ideal DCG (<span class="code-font">IDCG@k</span>), rewarding relevant candidates placed at the top of the shortlist.</p>
+              </div>
+              <div class="glass-inset rounded-xl p-3">
+                <p class="font-semibold text-cyan-900">Precision@K, Recall@K &amp; F1-Score</p>
+                <p class="mt-0.5 text-slate-600">Quantifies shortlist accuracy against human-labeled hiring outcomes to balance false positives and missed qualified applicants.</p>
+              </div>
+              <div class="glass-inset rounded-xl p-3">
+                <p class="font-semibold text-indigo-900">Fairness &amp; Human-in-the-Loop Governance</p>
+                <p class="mt-0.5 text-slate-600">Redacts personal identifiers (Blind Screening Mode), exposes explainable TF-IDF &amp; skill-gap reasons, and keeps final hiring decisions under human supervision.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Production Python Code Reference -->
+        <div class="glass rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm sm:text-base font-semibold text-slate-900">Production Python Implementation Blueprint</h2>
+              <p class="text-xs text-slate-500">Reference code for training &amp; deploying the backend ML pipeline in Python</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" data-code-tab="tfidf" class="code-tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-200">TF-IDF (scikit-learn)</button>
+              <button type="button" data-code-tab="sbert" class="code-tab-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white/70 text-slate-600 border border-slate-200">Sentence Transformers</button>
+              <button type="button" data-code-tab="spacy" class="code-tab-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white/70 text-slate-600 border border-slate-200">spaCy NLP &amp; NDCG</button>
+              <button type="button" id="copy-code-btn" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 text-white hover:bg-slate-900 flex items-center gap-1 transition">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+          <pre id="python-code-block" class="glass-inset rounded-xl p-4 text-xs code-font text-slate-800 overflow-x-auto leading-relaxed"></pre>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: RESEARCH REFERENCES ==================== -->
+      <section id="tab-references" class="tab-panel hidden space-y-4">
+        <div class="glass rounded-2xl p-4 sm:p-5 space-y-4">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900">Verified Literature, Documentation &amp; Model References</h2>
+            <p class="text-xs text-slate-500">Primary academic papers, open-source documentation, and applied resume-screening research grounding this Capstone ML model</p>
+          </div>
+          <div id="references-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Subtle, Unobtrusive Glassmorphic Academic Footer -->
+    <footer class="mt-8 px-4 sm:px-6 pb-5">
+      <div class="max-w-7xl mx-auto glass rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-cyan-500"></span>
+          <span>Capstone Project · Emerging Tools &amp; Applications</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium text-slate-600">
+          <span>Name: <strong class="text-slate-800">D. Sanjay Bhargav</strong></span>
+          <span class="text-slate-300">|</span>
+          <span>PRN: <strong class="text-slate-800">250200509</strong></span>
+          <span class="text-slate-300">|</span>
+          <span><strong class="text-slate-800">Section-7</strong></span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Paste Resume Modal -->
+  <div id="paste-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/30 backdrop-blur-sm">
+    <div class="glass-strong rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-slate-900">Add Candidate Resume</h3>
+        <button type="button" id="close-paste-modal-btn" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 transition" aria-label="Close modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="modal-name" class="block text-xs font-medium text-slate-700 mb-1">Candidate Name</label>
+            <input id="modal-name" type="text" placeholder="e.g. Aarav Nair" class="w-full glass-inset rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/60" />
+          </div>
+          <div>
+            <label for="modal-role" class="block text-xs font-medium text-slate-700 mb-1">Current Title / Role</label>
+            <input id="modal-role" type="text" placeholder="e.g. NLP Engineer" class="w-full glass-inset rounded-xl px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/60" />
+          </div>
+        </div>
+        <div>
+          <label for="modal-text" class="block text-xs font-medium text-slate-700 mb-1">Resume Text (Skills, Experience, Projects, Education)</label>
+          <textarea id="modal-text" rows="7" placeholder="Paste full resume text here..." class="w-full glass-inset rounded-xl p-3 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-sky-400/60"></textarea>
+        </div>
+      </div>
+
+      <div class="flex justify-end gap-2 pt-1">
+        <button type="button" id="cancel-paste-modal-btn" class="px-3.5 py-2 rounded-xl text-xs font-medium text-slate-600 hover:bg-slate-200/60 transition">Cancel</button>
+        <button type="button" id="submit-paste-modal-btn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-600 to-cyan-600 text-white hover:from-sky-700 hover:to-cyan-700 shadow-sm transition">Analyze &amp; Add Candidate</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== GROUNDED REFERENCE DATA ====================
+    const JD_PRESETS = {
+      ml: {
+        title: "Machine Learning & NLP Engineer",
+        text: `We are seeking a Machine Learning & NLP Engineer to design and deploy automated document intelligence and semantic search pipelines.
+Key Requirements:
+- 2+ years of experience with Python, scikit-learn, PyTorch, and Hugging Face Transformers.
+- Hands-on expertise in NLP preprocessing, spaCy Named Entity Recognition (NER), TF-IDF vectorization, and Sentence Transformers (SBERT / all-MiniLM-L6-v2) for dense semantic similarity.
+- Experience building cosine similarity retrieval systems, evaluating rankings with NDCG, Precision@K, and F1-score, and implementing bias mitigation in hiring or recommendation systems.
+- Familiarity with FastAPI, Docker, SQL, and AWS or GCP cloud deployment.
+- B.Tech / B.E. or M.S. in Computer Science, Data Science, or AI.`
+      },
+      fullstack: {
+        title: "Full-Stack Cloud Engineer",
+        text: `Looking for a Full-Stack Cloud Engineer to build scalable web applications and analytics dashboards.
+Key Requirements:
+- Strong proficiency in JavaScript, TypeScript, React, Node.js, HTML, CSS, and Tailwind CSS.
+- Experience designing REST APIs, GraphQL services, PostgreSQL / MongoDB databases, and Redis caching.
+- Hands-on experience deploying containerized workloads using Docker, Kubernetes, CI/CD pipelines, and AWS.
+- Solid understanding of Git, unit testing, system architecture, and Agile collaboration.
+- Bachelor's degree in Computer Science or Software Engineering.`
+      },
+      data: {
+        title: "Data Analyst & BI Specialist",
+        text: `Hiring a Data Analyst & BI Specialist to transform operational datasets into executive insights and forecasting models.
+Key Requirements:
+- Expertise in SQL, Python, Pandas, NumPy, and statistical analysis.
+- Experience creating interactive dashboards in Power BI or Tableau and automating ETL pipelines.
+- Strong foundation in A/B testing, KPI reporting, Excel modeling, data visualization, and stakeholder communication.
+- Familiarity with Snowflake or BigQuery and machine learning forecasting using scikit-learn.`
+      }
+    };
+
+    const INITIAL_RESUMES = [
+      {
+        id: "cand-1",
+        name: "Ananya Krishnan",
+        role: "NLP & Machine Learning Engineer",
+        email: "ananya.k@example.com",
+        text: `Ananya Krishnan | ananya.k@example.com | Bengaluru
+Summary: Machine Learning Engineer with 3 years of experience building NLP pipelines, semantic search engines, and automated document screening tools.
+Technical Skills: Python, PyTorch, Hugging Face, Sentence Transformers, SBERT, BERT, spaCy, NLTK, scikit-learn, TF-IDF, Cosine Similarity, FastAPI, Docker, SQL, AWS, Git.
+Experience:
+- Built an enterprise resume matching engine using all-MiniLM-L6-v2 embeddings combined with TF-IDF lexical scoring, improving top-5 candidate NDCG and Precision@K.
+- Implemented spaCy NER pipelines to extract technical skills, organizations, and degrees while masking PII for fairness auditing and bias mitigation.
+- Deployed containerized inference APIs on AWS using FastAPI and Docker.
+Education: B.Tech in Computer Science & Engineering (AI Specialization).`
+      },
+      {
+        id: "cand-2",
+        name: "Rohan Deshmukh",
+        role: "Data Scientist (Applied ML)",
+        email: "rohan.deshmukh@example.com",
+        text: `Rohan Deshmukh | rohan.deshmukh@example.com | Pune
+Summary: Applied Data Scientist with 2.5 years of experience in predictive modeling, text analytics, and business intelligence.
+Technical Skills: Python, Pandas, NumPy, scikit-learn, TensorFlow, Deep Learning, Neural Networks, SQL, Tableau, Power BI, Statistics, A/B Testing, BigQuery, Docker.
+Experience:
+- Developed customer feedback classification and text clustering models using word embeddings, vector similarity, and Random Forest classifiers.
+- Designed automated ETL workflows in SQL and BigQuery, plus executive KPI dashboards in Tableau.
+- Evaluated classification and ranking models using F1-score, ROC-AUC, and cross-validation.
+Education: M.S. in Data Science.`
+      },
+      {
+        id: "cand-3",
+        name: "Meera Subramanian",
+        role: "Full-Stack Software Engineer",
+        email: "meera.sub@example.com",
+        text: `Meera Subramanian | meera.sub@example.com | Chennai
+Summary: Full-Stack Developer with 4 years of experience architecting responsive web platforms and cloud microservices.
+Technical Skills: TypeScript, JavaScript, React, Node.js, Tailwind CSS, HTML, CSS, PostgreSQL, MongoDB, Redis, REST APIs, GraphQL, Docker, Kubernetes, AWS, CI/CD, Git, Agile.
+Experience:
+- Engineered a glassmorphic analytics portal in React, TypeScript, and Tailwind CSS serving 50,000+ monthly active users.
+- Built distributed Node.js microservices backed by PostgreSQL and Redis, deployed on AWS EKS with Kubernetes and GitHub Actions CI/CD.
+- Collaborated in Agile sprints, writing automated Jest tests and optimizing API latency.
+Education: B.E. in Computer Science.`
+      },
+      {
+        id: "cand-4",
+        name: "Karthik Venkatesh",
+        role: "Junior ML & Analytics Developer",
+        email: "karthik.v@example.com",
+        text: `Karthik Venkatesh | karthik.v@example.com | Hyderabad
+Summary: Computer Science graduate with 1 year of experience in Python scripting, NLP prototypes, and data visualization.
+Technical Skills: Python, scikit-learn, NLTK, Pandas, NumPy, SQL, Excel, Power BI, Flask, Git, Machine Learning, Data Visualization.
+Experience:
+- Created an academic resume parser prototype using Python, NLTK tokenization, and TF-IDF keyword matching.
+- Built interactive Power BI reports and Excel financial trackers for university placement analytics.
+- Strong communicator with experience presenting capstone research to faculty panels.
+Education: B.Tech in Information Technology.`
+      }
+    ];
+
+    // Canonical Skill Taxonomy + Synonym Normalization
+    const SKILL_TAXONOMY = [
+      { name: "Python", cat: "Programming", aliases: ["python", "py"] },
+      { name: "JavaScript", cat: "Programming", aliases: ["javascript", "js", "ecmascript"] },
+      { name: "TypeScript", cat: "Programming", aliases: ["typescript", "ts"] },
+      { name: "SQL", cat: "Data & BI", aliases: ["sql", "mysql", "postgresql", "postgres", "sqlite"] },
+      { name: "scikit-learn", cat: "ML & NLP", aliases: ["scikit-learn", "scikit learn", "sklearn"] },
+      { name: "PyTorch", cat: "ML & NLP", aliases: ["pytorch", "torch"] },
+      { name: "TensorFlow", cat: "ML & NLP", aliases: ["tensorflow", "keras"] },
+      { name: "Hugging Face", cat: "ML & NLP", aliases: ["hugging face", "huggingface", "transformers"] },
+      { name: "Sentence Transformers", cat: "ML & NLP", aliases: ["sentence transformers", "sentence-transformers", "sbert", "sentence-bert", "all-minilm-l6-v2", "minilm"] },
+      { name: "BERT", cat: "ML & NLP", aliases: ["bert", "roberta", "transformer"] },
+      { name: "NLP", cat: "ML & NLP", aliases: ["nlp", "natural language processing", "text analytics", "text mining"] },
+      { name: "TF-IDF", cat: "ML & NLP", aliases: ["tf-idf", "tfidf", "tf idf", "tfidfvectorizer"] },
+      { name: "spaCy", cat: "ML & NLP", aliases: ["spacy"] },
+      { name: "NLTK", cat: "ML & NLP", aliases: ["nltk"] },
+      { name: "NER", cat: "ML & NLP", aliases: ["ner", "named entity recognition", "entity extraction"] },
+      { name: "Cosine Similarity", cat: "ML & NLP", aliases: ["cosine similarity", "semantic similarity", "vector similarity", "semantic search"] },
+      { name: "Deep Learning", cat: "ML & NLP", aliases: ["deep learning", "neural networks", "cnn", "rnn", "lstm"] },
+      { name: "Machine Learning", cat: "ML & NLP", aliases: ["machine learning", "predictive modeling", "random forest", "classification"] },
+      { name: "NDCG / Ranking Metrics", cat: "ML & NLP", aliases: ["ndcg", "precision@k", "recall@k", "f1-score", "f1 score", "roc-auc"] },
+      { name: "Bias Mitigation", cat: "ML & NLP", aliases: ["bias mitigation", "fairness", "pii", "blind screening", "explainable ai"] },
+      { name: "Pandas", cat: "Data & BI", aliases: ["pandas"] },
+      { name: "NumPy", cat: "Data & BI", aliases: ["numpy"] },
+      { name: "Power BI", cat: "Data & BI", aliases: ["power bi", "powerbi"] },
+      { name: "Tableau", cat: "Data & BI", aliases: ["tableau"] },
+      { name: "ETL", cat: "Data & BI", aliases: ["etl", "data pipelines", "snowflake", "bigquery"] },
+      { name: "A/B Testing", cat: "Data & BI", aliases: ["a/b testing", "ab testing", "statistical analysis", "statistics"] },
+      { name: "Excel", cat: "Data & BI", aliases: ["excel", "spreadsheets"] },
+      { name: "Data Visualization", cat: "Data & BI", aliases: ["data visualization", "dashboards", "kpi reporting"] },
+      { name: "React", cat: "Web & Backend", aliases: ["react", "reactjs", "react.js"] },
+      { name: "Node.js", cat: "Web & Backend", aliases: ["node.js", "nodejs"] },
+      { name: "FastAPI", cat: "Web & Backend", aliases: ["fastapi", "flask", "django"] },
+      { name: "REST / GraphQL", cat: "Web & Backend", aliases: ["rest api", "rest apis", "graphql", "microservices"] },
+      { name: "HTML / CSS", cat: "Web & Backend", aliases: ["html", "css", "tailwind", "tailwind css"] },
+      { name: "NoSQL / Redis", cat: "Web & Backend", aliases: ["mongodb", "redis", "nosql"] },
+      { name: "Docker", cat: "Cloud & DevOps", aliases: ["docker", "containers", "containerized"] },
+      { name: "Kubernetes", cat: "Cloud & DevOps", aliases: ["kubernetes", "k8s", "eks"] },
+      { name: "AWS / GCP", cat: "Cloud & DevOps", aliases: ["aws", "gcp", "azure", "cloud"] },
+      { name: "CI/CD & Git", cat: "Cloud & DevOps", aliases: ["ci/cd", "github actions", "git"] },
+      { name: "Agile & Collaboration", cat: "Soft Skills", aliases: ["agile", "scrum", "stakeholder", "communication"] }
+    ];
+
+    // 12 Dense Semantic Concept Clusters (Simulating Sentence-Transformer Dense Vector Space)
+    const SEMANTIC_CONCEPTS = [
+      { id: "nlp_transformers", label: "NLP & Transformers", terms: ["nlp", "transformer", "transformers", "bert", "sbert", "minilm", "sentence", "spacy", "nltk", "ner", "entity", "tokenization", "text", "language", "document", "resume", "parsing", "hugging", "face"] },
+      { id: "dense_retrieval", label: "Semantic Search & Vectors", terms: ["semantic", "embedding", "embeddings", "vector", "cosine", "similarity", "search", "retrieval", "matching", "ranking", "rerank", "clustering", "dense", "space"] },
+      { id: "classical_ml", label: "Classical ML & TF-IDF", terms: ["tfidf", "tf", "idf", "scikit", "sklearn", "classification", "forest", "regression", "machine", "learning", "predictive", "model", "modeling", "feature", "vectorization", "keyword"] },
+      { id: "deep_learning", label: "Deep Learning Frameworks", terms: ["pytorch", "tensorflow", "keras", "deep", "neural", "networks", "siamese", "gpu", "inference", "training", "finetune"] },
+      { id: "eval_fairness", label: "Evaluation & Fairness", terms: ["ndcg", "precision", "recall", "f1", "auc", "evaluation", "metrics", "validation", "bias", "mitigation", "fairness", "explainable", "pii", "audit", "blind"] },
+      { id: "python_data", label: "Python Data Stack", terms: ["python", "pandas", "numpy", "data", "analytics", "statistics", "statistical", "forecasting", "scripting", "science", "scientist"] },
+      { id: "bi_sql", label: "SQL & Business Intelligence", terms: ["sql", "bigquery", "snowflake", "etl", "tableau", "power", "bi", "dashboard", "dashboards", "kpi", "excel", "visualization", "reporting", "warehouse"] },
+      { id: "cloud_mlops", label: "Cloud & MLOps Deployment", terms: ["aws", "gcp", "azure", "cloud", "docker", "kubernetes", "eks", "containerized", "deploy", "deployment", "ci", "cd", "pipeline", "pipelines", "scalable", "production"] },
+      { id: "backend_api", label: "Backend & APIs", terms: ["fastapi", "flask", "node", "nodejs", "api", "apis", "rest", "graphql", "microservices", "postgresql", "mongodb", "redis", "database", "latency", "backend"] },
+      { id: "frontend_ui", label: "Frontend & Web UI", terms: ["react", "typescript", "javascript", "html", "css", "tailwind", "frontend", "web", "portal", "ui", "responsive", "glassmorphic", "interface"] },
+      { id: "eng_practices", label: "Software Engineering", terms: ["git", "testing", "jest", "architecture", "agile", "sprints", "system", "engineering", "software", "developer", "code"] },
+      { id: "edu_leadership", label: "Education & Communication", terms: ["bachelor", "btech", "computer", "science", "degree", "master", "research", "stakeholder", "communication", "collaborated", "presenting", "capstone"] }
+    ];
+
+    const STOP_WORDS = new Set([
+      "a","an","the","and","or","but","if","then","else","when","at","by","for","with","about","against","between","into","through","during","before","after","above","below","to","from","up","down","in","out","on","off","over","under","again","further","once","here","there","where","why","how","all","any","both","each","few","more","most","other","some","such","no","nor","not","only","own","same","so","than","too","very","can","will","just","should","now","we","are","seeking","looking","hiring","is","was","were","be","been","being","have","has","had","do","does","did","of","as","that","this","these","those","it","its","using","used","use","plus","years","year","experience","strong","hands","familiarity","understanding","key","requirements","summary","education","skills","technical"
+    ]);
+
+    const PIPELINE_STAGES = [
+      {
+        step: 1,
+        title: "Document Ingestion",
+        short: "Ingestion",
+        icon: "file-text",
+        summary: "Extracts raw text from uploaded resumes (.txt, .pdf, .docx) and normalizes section blocks (Summary, Skills, Experience, Education).",
+        math: "D = {d_1, d_2, ..., d_N}, Query = q (Job Description)",
+        stack: "PyMuPDF / pdfplumber / python-docx / Browser FileReader API"
+      },
+      {
+        step: 2,
+        title: "NLP Preprocessing & PII Redaction",
+        short: "NLP Prep",
+        icon: "shield",
+        summary: "Lowercases text, strips punctuation and stop words, lemmatizes tokens, and optionally masks personal identifiers (names, emails, phones) for bias mitigation.",
+        math: "T(d) = { lemmatize(w) | w ∈ tokenize(redact_PII(d)), w ∉ StopWords }",
+        stack: "spaCy Tokenizer + Regex PII Scrubber"
+      },
+      {
+        step: 3,
+        title: "TF-IDF & NER Extraction",
+        short: "TF-IDF + NER",
+        icon: "hash",
+        summary: "Computes sparse L2-normalized TF-IDF vectors for exact lexical precision while spaCy NER extracts structured skills, degrees, and experience entities.",
+        math: "tfidf(t, d) = tf(t, d) × [ ln((1 + N) / (1 + df(t))) + 1 ]",
+        stack: "scikit-learn TfidfVectorizer + spaCy EntityRecognizer"
+      },
+      {
+        step: 4,
+        title: "Sentence-BERT Dense Encoding",
+        short: "SBERT 384-d",
+        icon: "cpu",
+        summary: "Encodes resumes and job descriptions independently via a Siamese bi-encoder (all-MiniLM-L6-v2) into 384-dimensional dense semantic vectors.",
+        math: "u = MeanPool(BERT(d)) ∈ ℝ³⁸⁴, v = MeanPool(BERT(q)) ∈ ℝ³⁸⁴",
+        stack: "sentence-transformers (all-MiniLM-L6-v2 on Hugging Face)"
+      },
+      {
+        step: 5,
+        title: "Hybrid Scoring & Reranking",
+        short: "Hybrid Score",
+        icon: "git-merge",
+        summary: "Combines TF-IDF cosine similarity, SBERT semantic cosine similarity, and structured skill overlap into a tunable weighted score; optional Cross-Encoder reranks top-K.",
+        math: "Score = α·Cos_TFIDF + β·Cos_SBERT + γ·SkillCoverage (α+β+γ = 1)",
+        stack: "NumPy / scikit-learn cosine_similarity + CrossEncoder"
+      },
+      {
+        step: 6,
+        title: "Explainable Ranking & Audit",
+        short: "Explain & Audit",
+        icon: "check-circle-2",
+        summary: "Outputs ranked shortlist with matched/missing skills, top TF-IDF terms, semantic cluster alignment, and NDCG@K evaluation under human-in-the-loop oversight.",
+        math: "NDCG@K = DCG@K / IDCG@K, where DCG@K = Σ rel_i / log₂(i + 1)",
+        stack: "scikit-learn ndcg_score + Fairness Audit Dashboard"
+      }
+    ];
+
+    const PYTHON_SNIPPETS = {
+      tfidf: `from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+# 1. Fit TF-IDF on Job Description + Resume Corpus (L2-normalized by default)
+corpus = [job_description] + resume_texts
+vectorizer = TfidfVectorizer(
+    stop_words="english",
+    ngram_range=(1, 2),
+    sublinear_tf=True,
+    norm="l2"
+)
+tfidf_matrix = vectorizer.fit_transform(corpus)
+
+# 2. Dot product of L2-normalized vectors equals exact Cosine Similarity
+jd_vec = tfidf_matrix[0:1]
+resume_vecs = tfidf_matrix[1:]
+tfidf_scores = cosine_similarity(jd_vec, resume_vecs).flatten()`,
+
+      sbert: `from sentence_transformers import SentenceTransformer, util
+
+# Load lightweight 384-dimensional bi-encoder from Hugging Face
+model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+
+# Encode JD and Resumes independently (O(N) instead of O(N^2) cross-encoding)
+jd_embedding = model.encode(job_description, normalize_embeddings=True)
+resume_embeddings = model.encode(resume_texts, normalize_embeddings=True)
+
+# Compute semantic cosine similarity
+semantic_scores = util.cos_sim(jd_embedding, resume_embeddings)[0].tolist()
+
+# Hybrid Weighted Score (TF-IDF + Semantic + Skill Coverage)
+hybrid_scores = [
+    0.30 * tf + 0.45 * sem + 0.25 * sk
+    for tf, sem, sk in zip(tfidf_scores, semantic_scores, skill_overlap_scores)
+]`,
+
+      spacy: `import spacy
+from sklearn.metrics import ndcg_score
+import numpy as np
+
+# 1. spaCy Named Entity Recognition for structured parsing & PII redaction
+nlp = spacy.load("en_core_web_sm")
+doc = nlp(resume_text)
+entities = [(ent.text, ent.label_) for ent in doc.ents]
+
+# Redact PERSON / GPE / ORG spans when Blind Screening Mode is enabled
+redacted = resume_text
+for ent in doc.ents:
+    if ent.label_ in {"PERSON"}:
+        redacted = redacted.replace(ent.text, "[REDACTED]")
+
+# 2. Evaluate ranking quality against ground-truth recruiter relevance labels
+true_relevance = np.asarray([[3, 2, 1, 0]])
+predicted_scores = np.asarray([hybrid_scores])
+ranking_ndcg = ndcg_score(true_relevance, predicted_scores, k=5)`
+    };
+
+    const REFERENCES = [
+      {
+        tag: "Foundational Paper",
+        title: "Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks",
+        authors: "Nils Reimers & Iryna Gurevych (2019), UKP Lab",
+        note: "Introduces Siamese & triplet BERT networks producing cosine-comparable embeddings, reducing 10,000-sentence similarity search from ~65 hours to ~5 seconds.",
+        url: "https://arxiv.org/abs/1908.10084"
+      },
+      {
+        tag: "Pretrained Model",
+        title: "sentence-transformers/all-MiniLM-L6-v2 (Hugging Face)",
+        authors: "Sentence-Transformers / Hugging Face",
+        note: "Maps sentences and paragraphs into a 384-dimensional dense vector space optimized for semantic search, clustering, and cosine similarity.",
+        url: "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2"
+      },
+      {
+        tag: "Official Docs",
+        title: "SentenceTransformers (SBERT) Documentation & Two-Step Retrieval",
+        authors: "UKP Lab & Hugging Face",
+        note: "Documents bi-encoder embeddings paired with Cross-Encoder rerankers for high-accuracy top-K candidate retrieval across 25,000+ pretrained models.",
+        url: "https://sbert.net/docs/sentence_transformer/usage/usage.html"
+      },
+      {
+        tag: "Official Docs",
+        title: "scikit-learn TfidfVectorizer API Reference",
+        authors: "scikit-learn Developers",
+        note: "Converts raw text collections into L2-normalized TF-IDF matrices where cosine similarity between two vectors equals their dot product.",
+        url: "https://scikit-learn.org/stable/modules/generated/sklearn.feature_extraction.text.TfidfVectorizer.html"
+      },
+      {
+        tag: "Official Docs",
+        title: "spaCy Linguistic Features & Transition-Based NER",
+        authors: "Explosion AI / spaCy",
+        note: "Details statistical Named Entity Recognition (EntityRecognizer) for extracting organizations, skills, locations, and custom entity spans from resumes.",
+        url: "https://spacy.io/usage/linguistic-features"
+      },
+      {
+        tag: "Ranking Metrics",
+        title: "Normalized Discounted Cumulative Gain (NDCG) — scikit-learn & Evidently AI",
+        authors: "scikit-learn / Evidently AI",
+        note: "Defines NDCG@K (DCG divided by ideal DCG, range 0–1) for evaluating whether the strongest candidates are ranked at the top of the shortlist.",
+        url: "https://scikit-learn.org/stable/modules/generated/sklearn.metrics.ndcg_score.html"
+      },
+      {
+        tag: "Applied Research",
+        title: "Automatic Resume Screening Using SBERT & Bias Mitigation (IJFMR, 2025)",
+        authors: "IJFMR",
+        note: "Combines spaCy NER, TF-IDF/SBERT embeddings, and fairness metrics for bias-aware automated candidate screening.",
+        url: "https://www.ijfmr.com/papers/2025/5/57538.pdf"
+      },
+      {
+        tag: "Applied Research",
+        title: "NLP-Based Automated Resume Screening Using TF-IDF & Cosine Similarity",
+        authors: "ResearchGate (2026)",
+        note: "Demonstrates local TF-IDF + cosine similarity ranking with human-in-the-loop supervision to accelerate initial screening without removing human judgment.",
+        url: "https://www.researchgate.net/publication/416897092_AN_NLP-BASED_AUTOMATED_SYSTEM_FOR_RESUME_SCREENING_JOB_MATCHING_AND_CANDIDATE_RANKING_USING_TF-IDF_AND_COSINE_SIMILARITY"
+      }
+    ];
+
+    // ==================== APPLICATION STATE ====================
+    const state = {
+      activeTab: "screener",
+      activePreset: "ml",
+      jobDescription: JD_PRESETS.ml.text,
+      resumes: INITIAL_RESUMES.map(r => ({ ...r })),
+      weights: { tfidf: 30, semantic: 45, skills: 25 },
+      blindMode: false,
+      tierFilter: "all",
+      selectedCandidateId: "cand-1",
+      activePipelineStage: 1,
+      activeCodeTab: "tfidf",
+      lastResults: null
+    };
+
+    const charts = {
+      decomposition: null,
+      radar: null,
+      tfidfTerms: null
+    };
+
+    // ==================== CLIENT-SIDE ML / NLP ENGINE ====================
+    function tokenize(text) {
+      const cleaned = (text || "")
+        .toLowerCase()
+        .replace(/[^a-z0-9+#.\-\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) return [];
+      return cleaned
+        .split(" ")
+        .map(t => t.replace(/^[.\-]+|[.\-]+$/g, ""))
+        .filter(t => t.length >= 2 && !STOP_WORDS.has(t) && !/^\d+$/.test(t));
+    }
+
+    function extractSkills(text) {
+      const lower = (text || "").toLowerCase();
+      const found = [];
+      for (const skill of SKILL_TAXONOMY) {
+        const matched = skill.aliases.some(alias => {
+          const escaped = alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const regex = new RegExp(`(^|[^a-z0-9+#])${escaped}([^a-z0-9+#]|$)`, "i");
+          return regex.test(lower);
+        });
+        if (matched) found.push(skill);
+      }
+      return found;
+    }
+
+    function extractExperienceYears(text) {
+      const match = (text || "").match(/(\d+(?:\.\d+)?)\+?\s*(?:years?|yrs?)/i);
+      return match ? `${match[1]} yrs` : "Not stated";
+    }
+
+    function extractEducation(text) {
+      const lower = (text || "").toLowerCase();
+      if (/\b(ph\.?d|doctorate)\b/.test(lower)) return "Ph.D.";
+      if (/\b(m\.?s\.?|m\.?tech|master'?s|mba)\b/.test(lower)) return "Master's";
+      if (/\b(b\.?tech|b\.?e\.?|b\.?s\.?|bachelor'?s)\b/.test(lower)) return "Bachelor's";
+      return "Unspecified";
+    }
+
+    function redactPII(text, name) {
+      let out = text || "";
+      if (name) {
+        const parts = name.split(/\s+/).filter(p => p.length > 2);
+        for (const p of parts) {
+          out = out.replace(new RegExp(p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "[REDACTED]");
+        }
+      }
+      out = out.replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[EMAIL_REDACTED]");
+      out = out.replace(/\+?\d[\d\s\-()]{8,}\d/g, "[PHONE_REDACTED]");
+      return out;
+    }
+
+    function computeDenseSemanticVector(tokens) {
+      const vec = new Array(SEMANTIC_CONCEPTS.length).fill(0);
+      for (const token of tokens) {
+        SEMANTIC_CONCEPTS.forEach((concept, idx) => {
+          if (concept.terms.includes(token)) {
+            vec[idx] += 1;
+          } else {
+            // Soft prefix/substring semantic resonance
+            for (const ct of concept.terms) {
+              if (ct.length >= 4 && token.length >= 4 && (token.includes(ct) || ct.includes(token))) {
+                vec[idx] += 0.55;
+                break;
+              }
+            }
+          }
+        });
+      }
+      // Sublinear log scaling + L2 normalization
+      const scaled = vec.map(v => (v > 0 ? 1 + Math.log(v) : 0));
+      const norm = Math.sqrt(scaled.reduce((acc, v) => acc + v * v, 0));
+      if (norm === 0) return scaled;
+      return scaled.map(v => v / norm);
+    }
+
+    function dotProduct(v1, v2) {
+      let sum = 0;
+      for (let i = 0; i < v1.length; i++) sum += (v1[i] || 0) * (v2[i] || 0);
+      return sum;
+    }
+
+    function runScreeningModel() {
+      const jdTokens = tokenize(state.jobDescription);
+      const jdSkills = extractSkills(state.jobDescription);
+      const jdSkillNames = new Set(jdSkills.map(s => s.name));
+      const jdSemVec = computeDenseSemanticVector(jdTokens);
+
+      // Build TF-IDF corpus: index 0 = JD, indices 1..N = resumes
+      const docs = [jdTokens, ...state.resumes.map(r => tokenize(r.text))];
+      const N = docs.length;
+      const df = new Map();
+
+      docs.forEach(tokens => {
+        const unique = new Set(tokens);
+        unique.forEach(t => df.set(t, (df.get(t) || 0) + 1));
+      });
+
+      const idf = new Map();
+      df.forEach((count, term) => {
+        idf.set(term, Math.log((1 + N) / (1 + count)) + 1);
+      });
+
+      function buildTfidfVector(tokens) {
+        const tf = new Map();
+        tokens.forEach(t => tf.set(t, (tf.get(t) || 0) + 1));
+        const vec = new Map();
+        let normSq = 0;
+        tf.forEach((count, term) => {
+          const w = (1 + Math.log(count)) * (idf.get(term) || 1);
+          vec.set(term, w);
+          normSq += w * w;
+        });
+        const norm = Math.sqrt(normSq);
+        if (norm > 0) {
+          vec.forEach((val, key) => vec.set(key, val / norm));
+        }
+        return vec;
+      }
+
+      const jdTfidfVec = buildTfidfVector(jdTokens);
+      const topJdTerms = Array.from(jdTfidfVec.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 10);
+
+      // Normalize weights
+      const totalW = state.weights.tfidf + state.weights.semantic + state.weights.skills;
+      const wTf = totalW > 0 ? state.weights.tfidf / totalW : 0.33;
+      const wSem = totalW > 0 ? state.weights.semantic / totalW : 0.34;
+      const wSk = totalW > 0 ? state.weights.skills / totalW : 0.33;
+
+      const scoredCandidates = state.resumes.map((resume, idx) => {
+        const resTokens = docs[idx + 1];
+        const resTfidfVec = buildTfidfVector(resTokens);
+        const resSemVec = computeDenseSemanticVector(resTokens);
+        const resSkills = extractSkills(resume.text);
+        const resSkillNames = new Set(resSkills.map(s => s.name));
+
+        // 1. TF-IDF Cosine Similarity & Contributing Terms
+        let tfidfCos = 0;
+        const sharedTerms = [];
+        jdTfidfVec.forEach((jdW, term) => {
+          const rW = resTfidfVec.get(term);
+          if (rW) {
+            const contrib = jdW * rW;
+            tfidfCos += contrib;
+            sharedTerms.push({ term, contrib, jdW, rW });
+          }
+        });
+        sharedTerms.sort((a, b) => b.contrib - a.contrib);
+
+        // 2. Semantic Dense Cosine Similarity (Sentence-Transformer style)
+        const semanticCos = dotProduct(jdSemVec, resSemVec);
+        const conceptAlignments = SEMANTIC_CONCEPTS.map((c, cIdx) => ({
+          label: c.label,
+          jdVal: jdSemVec[cIdx],
+          resVal: resSemVec[cIdx],
+          overlap: jdSemVec[cIdx] * resSemVec[cIdx]
+        })).sort((a, b) => b.overlap - a.overlap);
+
+        // 3. Skill Overlap
+        const matchedSkills = jdSkills.filter(s => resSkillNames.has(s.name));
+        const missingSkills = jdSkills.filter(s => !resSkillNames.has(s.name));
+        const extraSkills = resSkills.filter(s => !jdSkillNames.has(s.name));
+        const skillRatio = jdSkills.length > 0 ? matchedSkills.length / jdSkills.length : 0;
+
+        // Calibrate scores into 0-100 percentages
+        // Note: Sparse TF-IDF cosine in real text is typically 0.15-0.65; we show exact cosine in audit & scaled match %
+        const tfidfPct = Math.min(100, Math.round(tfidfCos * 100));
+        const semanticPct = Math.min(100, Math.round(semanticCos * 100));
+        const skillPct = Math.min(100, Math.round(skillRatio * 100));
+        const hybridPct = Math.min(100, Math.round(wTf * tfidfPct + wSem * semanticPct + wSk * skillPct));
+
+        let tier = "partial";
+        let tierLabel = "Partial Match";
+        if (hybridPct >= 72) {
+          tier = "strong";
+          tierLabel = "Strong Match";
+        } else if (hybridPct >= 48) {
+          tier = "moderate";
+          tierLabel = "Moderate Match";
+        }
+
+        // 6-axis domain profile for Radar Chart
+        const radarScores = [
+          Math.round(Math.min(100, (resSemVec[0] + resSemVec[2] + resSemVec[3]) * 95)), // ML & NLP
+          Math.round(Math.min(100, (resSemVec[1] + resSemVec[4]) * 110)),              // Semantic & Eval
+          Math.round(Math.min(100, (resSemVec[5] + resSemVec[6]) * 105)),              // Data & BI
+          Math.round(Math.min(100, (resSemVec[7] + resSemVec[8]) * 105)),              // Cloud & Backend
+          Math.round(Math.min(100, (resSemVec[9] + resSemVec[10]) * 105)),             // Web & Eng
+          Math.round(Math.min(100, skillPct))                                          // JD Skill Fit
+        ];
+
+        return {
+          ...resume,
+          experience: extractExperienceYears(resume.text),
+          education: extractEducation(resume.text),
+          tfidfCos,
+          semanticCos,
+          tfidfPct,
+          semanticPct,
+          skillPct,
+          hybridPct,
+          tier,
+          tierLabel,
+          matchedSkills,
+          missingSkills,
+          extraSkills,
+          topSharedTerms: sharedTerms.slice(0, 6),
+          topConcepts: conceptAlignments.filter(c => c.overlap > 0.01).slice(0, 4),
+          radarScores
+        };
+      });
+
+      scoredCandidates.sort((a, b) => b.hybridPct - a.hybridPct);
+
+      // Ideal JD radar profile
+      const jdRadarScores = [
+        Math.round(Math.min(100, (jdSemVec[0] + jdSemVec[2] + jdSemVec[3]) * 95)),
+        Math.round(Math.min(100, (jdSemVec[1] + jdSemVec[4]) * 110)),
+        Math.round(Math.min(100, (jdSemVec[5] + jdSemVec[6]) * 105)),
+        Math.round(Math.min(100, (jdSemVec[7] + jdSemVec[8]) * 105)),
+        Math.round(Math.min(100, (jdSemVec[9] + jdSemVec[10]) * 105)),
+        100
+      ];
+
+      state.lastResults = {
+        jdTokensCount: jdTokens.length,
+        vocabSize: df.size,
+        jdSkills,
+        topJdTerms,
+        jdRadarScores,
+        candidates: scoredCandidates,
+        normalizedWeights: {
+          tfidf: Math.round(wTf * 100),
+          semantic: Math.round(wSem * 100),
+          skills: Math.round(wSk * 100)
+        }
+      };
+
+      if (!scoredCandidates.some(c => c.id === state.selectedCandidateId) && scoredCandidates.length > 0) {
+        state.selectedCandidateId = scoredCandidates[0].id;
+      }
+      return state.lastResults;
+    }
+
+    // ==================== UI RENDERERS ====================
+    function displayName(candidate, rankIndex) {
+      if (state.blindMode) return `Candidate #${rankIndex + 1}`;
+      return candidate.name;
+    }
+
+    function escapeHtml(str) {
+      return (str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toast-container");
+      const el = document.createElement("div");
+      const bg = type === "error"
+        ? "bg-rose-50/95 border-rose-200 text-rose-800"
+        : "bg-white/90 border-sky-200 text-slate-800";
+      el.className = `pointer-events-auto px-3.5 py-2.5 rounded-xl border shadow-lg backdrop-blur-md text-xs font-medium flex items-center gap-2 transition-all ${bg}`;
+      el.innerHTML = `<span class="w-2 h-2 rounded-full ${type === "error" ? "bg-rose-500" : "bg-sky-500"}"></span><span>${escapeHtml(msg)}</span>`;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = "0";
+        el.style.transform = "translateY(-6px)";
+        setTimeout(() => el.remove(), 220);
+      }, 2800);
+    }
+
+    function renderAll() {
+      const res = runScreeningModel();
+      renderKPIs(res);
+      renderJDSkills(res);
+      renderWeightLabels(res);
+      renderLeaderboard(res);
+      renderInspector(res);
+      if (state.activeTab === "analytics") {
+        renderAnalytics(res);
+      }
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderKPIs(res) {
+      const strongCount = res.candidates.filter(c => c.tier === "strong").length;
+      document.getElementById("kpi-count").textContent = String(res.candidates.length);
+      document.getElementById("kpi-strong-count").textContent = `${strongCount} Strong Match${strongCount === 1 ? "" : "es"}`;
+
+      if (res.candidates.length > 0) {
+        const top = res.candidates[0];
+        document.getElementById("kpi-top-score").textContent = `${top.hybridPct}%`;
+        document.getElementById("kpi-top-name").textContent = displayName(top, 0);
+      } else {
+        document.getElementById("kpi-top-score").textContent = "0%";
+        document.getElementById("kpi-top-name").textContent = "No candidates";
+      }
+
+      document.getElementById("kpi-jd-skills").textContent = String(res.jdSkills.length);
+      document.getElementById("kpi-vocab").textContent = String(res.vocabSize);
+    }
+
+    function renderJDSkills(res) {
+      document.getElementById("jd-token-count").textContent = `${res.jdTokensCount} tokens`;
+      const container = document.getElementById("jd-skills-tags");
+      if (res.jdSkills.length === 0) {
+        container.innerHTML = `<span class="text-xs text-slate-400 italic">Type technical skills in the job description to extract entities...</span>`;
+        return;
+      }
+      container.innerHTML = res.jdSkills.map(s =>
+        `<span class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-sky-100/80 text-sky-900 border border-sky-200/80">${escapeHtml(s.name)}</span>`
+      ).join("");
+    }
+
+    function renderWeightLabels(res) {
+      document.getElementById("weight-tfidf-label").textContent = `${res.normalizedWeights.tfidf}%`;
+      document.getElementById("weight-semantic-label").textContent = `${res.normalizedWeights.semantic}%`;
+      document.getElementById("weight-skills-label").textContent = `${res.normalizedWeights.skills}%`;
+    }
+
+    function renderLeaderboard(res) {
+      const container = document.getElementById("candidate-leaderboard");
+      const filtered = res.candidates.filter(c => state.tierFilter === "all" || c.tier === state.tierFilter);
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div class="glass-inset rounded-xl p-6 text-center text-xs text-slate-500">
+            No candidates match this filter. Upload or paste a resume, or switch filter to "All Tiers".
+          </div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(c => {
+        const rankIdx = res.candidates.findIndex(x => x.id === c.id);
+        const isSelected = c.id === state.selectedCandidateId;
+        const badgeClass = c.tier === "strong"
+          ? "bg-cyan-100/90 text-cyan-900 border-cyan-300/80"
+          : c.tier === "moderate"
+            ? "bg-sky-100/90 text-sky-900 border-sky-300/80"
+            : "bg-slate-200/80 text-slate-700 border-slate-300/80";
+
+        return `
+          <div data-select-cand="${escapeHtml(c.id)}" class="candidate-card ${isSelected ? "selected" : ""} glass-inset rounded-xl p-3.5 cursor-pointer border border-white/80">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="inline-flex items-center justify-center w-5 h-5 rounded-full text-[11px] font-bold bg-sky-600 text-white">#${rankIdx + 1}</span>
+                  <h3 class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(displayName(c, rankIdx))}</h3>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badgeClass}">${c.tierLabel}</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">${escapeHtml(c.role)} · ${escapeHtml(c.experience)} · ${escapeHtml(c.education)}</p>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <div class="text-right">
+                  <p class="text-lg font-bold text-sky-900 leading-none">${c.hybridPct}%</p>
+                  <p class="text-[10px] text-slate-500 mt-0.5">Hybrid Fit</p>
+                </div>
+                <button type="button" data-delete-cand="${escapeHtml(c.id)}" class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Remove candidate" aria-label="Remove candidate">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- Sub-score Progress Bars -->
+            <div class="grid grid-cols-3 gap-2.5 mt-3">
+              <div>
+                <div class="flex justify-between text-[10px] text-slate-600 mb-1">
+                  <span>TF-IDF</span>
+                  <span class="font-semibold">${c.tfidfPct}%</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div class="h-full rounded-full bg-sky-500" style="width:${c.tfidfPct}%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[10px] text-slate-600 mb-1">
+                  <span>Semantic</span>
+                  <span class="font-semibold">${c.semanticPct}%</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div class="h-full rounded-full bg-indigo-500" style="width:${c.semanticPct}%"></div>
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between text-[10px] text-slate-600 mb-1">
+                  <span>Skills</span>
+                  <span class="font-semibold">${c.skillPct}%</span>
+                </div>
+                <div class="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                  <div class="h-full rounded-full bg-cyan-500" style="width:${c.skillPct}%"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderInspector(res) {
+      const container = document.getElementById("candidate-inspector");
+      const rankIdx = res.candidates.findIndex(c => c.id === state.selectedCandidateId);
+      const cand = res.candidates[rankIdx];
+
+      if (!cand) {
+        container.innerHTML = `<p class="text-xs text-slate-500">Select a candidate above to inspect explainable ML features.</p>`;
+        return;
+      }
+
+      const safeText = state.blindMode ? redactPII(cand.text, cand.name) : cand.text;
+
+      container.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-sky-200/70">
+          <div>
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-sky-700">Explainable AI Inspector</span>
+            <h3 class="text-base font-bold text-slate-900">${escapeHtml(displayName(cand, rankIdx))} <span class="text-xs font-normal text-slate-500">— ${escapeHtml(cand.role)}</span></h3>
+          </div>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-xl bg-sky-100/80 text-sky-900 font-semibold">TF-IDF Cos: ${cand.tfidfCos.toFixed(3)}</span>
+            <span class="px-2.5 py-1 rounded-xl bg-indigo-100/80 text-indigo-900 font-semibold">Semantic Cos: ${cand.semanticCos.toFixed(3)}</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <!-- Matched vs Missing Skills -->
+          <div class="space-y-3">
+            <div>
+              <p class="text-xs font-semibold text-slate-800 mb-1.5">Matched JD Skills (${cand.matchedSkills.length}/${res.jdSkills.length})</p>
+              <div class="flex flex-wrap gap-1.5">
+                ${cand.matchedSkills.length
+                  ? cand.matchedSkills.map(s => `<span class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-cyan-100/85 text-cyan-900 border border-cyan-200">${escapeHtml(s.name)}</span>`).join("")
+                  : `<span class="text-xs text-slate-400">No direct JD skill matches detected</span>`}
+              </div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-slate-800 mb-1.5">Skill Gaps (${cand.missingSkills.length})</p>
+              <div class="flex flex-wrap gap-1.5">
+                ${cand.missingSkills.length
+                  ? cand.missingSkills.map(s => `<span class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-slate-200/70 text-slate-600 border border-slate-300/70">${escapeHtml(s.name)}</span>`).join("")
+                  : `<span class="text-xs text-cyan-700 font-medium">All extracted JD skills covered</span>`}
+              </div>
+            </div>
+          </div>
+
+          <!-- Top TF-IDF Terms & Semantic Clusters -->
+          <div class="space-y-3">
+            <div>
+              <p class="text-xs font-semibold text-slate-800 mb-1.5">Top TF-IDF Contributing Terms</p>
+              <div class="flex flex-wrap gap-1.5">
+                ${cand.topSharedTerms.length
+                  ? cand.topSharedTerms.map(t => `<span class="px-2 py-0.5 rounded-lg text-[11px] code-font bg-white/80 text-sky-900 border border-sky-200/90">${escapeHtml(t.term)} <span class="text-slate-400">(${t.contrib.toFixed(3)})</span></span>`).join("")
+                  : `<span class="text-xs text-slate-400">No overlapping non-stopword terms</span>`}
+              </div>
+            </div>
+            <div>
+              <p class="text-xs font-semibold text-slate-800 mb-1.5">Aligned Semantic Concepts (SBERT Space)</p>
+              <div class="flex flex-wrap gap-1.5">
+                ${cand.topConcepts.length
+                  ? cand.topConcepts.map(c => `<span class="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-indigo-100/80 text-indigo-900 border border-indigo-200/80">${escapeHtml(c.label)}</span>`).join("")
+                  : `<span class="text-xs text-slate-400">Low conceptual overlap</span>`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Parsed Resume Text Preview -->
+        <div>
+          <p class="text-xs font-semibold text-slate-800 mb-1.5">Parsed Resume Content ${state.blindMode ? "(PII Redacted)" : ""}</p>
+          <div class="glass-inset rounded-xl p-3 max-h-40 overflow-y-auto text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">${escapeHtml(safeText)}</div>
+        </div>
+      `;
+    }
+
+    function renderAnalytics(res) {
+      // Populate candidate selector for radar chart
+      const sel = document.getElementById("analytics-candidate-select");
+      sel.innerHTML = res.candidates.map((c, idx) =>
+        `<option value="${escapeHtml(c.id)}" ${c.id === state.selectedCandidateId ? "selected" : ""}>${escapeHtml(displayName(c, idx))} (${c.hybridPct}%)</option>`
+      ).join("");
+
+      const labels = res.candidates.map((c, idx) => displayName(c, idx));
+
+      // Chart 1: Score Decomposition
+      const ctx1 = document.getElementById("chart-decomposition").getContext("2d");
+      if (charts.decomposition) charts.decomposition.destroy();
+      charts.decomposition = new Chart(ctx1, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [
+            { label: "TF-IDF %", data: res.candidates.map(c => c.tfidfPct), backgroundColor: "rgba(14, 165, 233, 0.72)", borderRadius: 6 },
+            { label: "Semantic %", data: res.candidates.map(c => c.semanticPct), backgroundColor: "rgba(99, 102, 241, 0.72)", borderRadius: 6 },
+            { label: "Skills %", data: res.candidates.map(c => c.skillPct), backgroundColor: "rgba(6, 182, 212, 0.72)", borderRadius: 6 },
+            { label: "Hybrid %", data: res.candidates.map(c => c.hybridPct), backgroundColor: "rgba(15, 23, 42, 0.82)", borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 100, grid: { color: "rgba(148,163,184,0.18)" } },
+            x: { grid: { display: false } }
+          },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+
+      // Chart 2: Radar Comparison
+      const selected = res.candidates.find(c => c.id === state.selectedCandidateId) || res.candidates[0];
+      const selectedIdx = res.candidates.findIndex(c => c.id === (selected ? selected.id : ""));
+      const ctx2 = document.getElementById("chart-radar").getContext("2d");
+      if (charts.radar) charts.radar.destroy();
+      charts.radar = new Chart(ctx2, {
+        type: "radar",
+        data: {
+          labels: ["ML & NLP", "Semantic & Eval", "Data & BI", "Cloud & API", "Web & Eng", "JD Skill Fit"],
+          datasets: [
+            {
+              label: "Job Description Target",
+              data: res.jdRadarScores,
+              borderColor: "#0284c7",
+              backgroundColor: "rgba(2, 132, 199, 0.14)",
+              borderWidth: 2
+            },
+            {
+              label: selected ? displayName(selected, selectedIdx) : "Candidate",
+              data: selected ? selected.radarScores : [0, 0, 0, 0, 0, 0],
+              borderColor: "#4f46e5",
+              backgroundColor: "rgba(79, 70, 229, 0.2)",
+              borderWidth: 2
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            r: { beginAtZero: true, max: 100, ticks: { stepSize: 25, backdropColor: "transparent", font: { size: 10 } } }
+          },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+
+      // Chart 3: Top JD TF-IDF Terms
+      const ctx3 = document.getElementById("chart-tfidf-terms").getContext("2d");
+      if (charts.tfidfTerms) charts.tfidfTerms.destroy();
+      charts.tfidfTerms = new Chart(ctx3, {
+        type: "bar",
+        data: {
+          labels: res.topJdTerms.map(t => t[0]),
+          datasets: [{
+            label: "L2 TF-IDF Weight",
+            data: res.topJdTerms.map(t => Number(t[1].toFixed(3))),
+            backgroundColor: "rgba(8, 145, 178, 0.72)",
+            borderRadius: 6
+          }]
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { beginAtZero: true, grid: { color: "rgba(148,163,184,0.18)" } },
+            y: { grid: { display: false } }
+          },
+          plugins: { legend: { display: false } }
+        }
+      });
+
+      // Matrix Table
+      const tbody = document.getElementById("analytics-matrix-body");
+      tbody.innerHTML = res.candidates.map((c, idx) => `
+        <tr>
+          <td class="py-2 pr-2 font-medium text-slate-900">${escapeHtml(displayName(c, idx))}</td>
+          <td class="py-2 px-2 code-font">${c.tfidfCos.toFixed(3)}</td>
+          <td class="py-2 px-2 code-font">${c.semanticCos.toFixed(3)}</td>
+          <td class="py-2 px-2">${c.matchedSkills.length}/${res.jdSkills.length}</td>
+          <td class="py-2 pl-2 text-right font-bold text-sky-900">${c.hybridPct}%</td>
+        </tr>
+      `).join("");
+    }
+
+    function renderArchitecture() {
+      const stepsEl = document.getElementById("pipeline-steps");
+      stepsEl.innerHTML = PIPELINE_STAGES.map(s => `
+        <button type="button" data-pipeline-stage="${s.step}" class="pipeline-node ${state.activePipelineStage === s.step ? "active" : ""} glass-inset rounded-xl p-3 text-left border border-white/80 transition hover:border-sky-300">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-bold text-sky-700">STAGE 0${s.step}</span>
+            <i data-lucide="${s.icon}" class="w-3.5 h-3.5 text-cyan-700"></i>
+          </div>
+          <p class="text-xs font-semibold text-slate-900 leading-snug">${escapeHtml(s.short)}</p>
+        </button>
+      `).join("");
+
+      const active = PIPELINE_STAGES.find(s => s.step === state.activePipelineStage) || PIPELINE_STAGES[0];
+      document.getElementById("pipeline-detail").innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-bold text-slate-900">Stage 0${active.step}: ${escapeHtml(active.title)}</h3>
+          <span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-sky-100/90 text-sky-900 border border-sky-200">${escapeHtml(active.stack)}</span>
+        </div>
+        <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(active.summary)}</p>
+        <div class="bg-white/70 rounded-lg px-3 py-2 border border-sky-200/70">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Formula / Representation:</span>
+          <p class="code-font text-xs text-sky-900 mt-0.5">${escapeHtml(active.math)}</p>
+        </div>
+      `;
+
+      document.getElementById("python-code-block").textContent = PYTHON_SNIPPETS[state.activeCodeTab] || PYTHON_SNIPPETS.tfidf;
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderReferences() {
+      const grid = document.getElementById("references-grid");
+      grid.innerHTML = REFERENCES.map(ref => `
+        <a href="${ref.url}" target="_blank" rel="noopener noreferrer" class="glass-inset rounded-xl p-4 block border border-white/80 hover:border-sky-400/70 hover:bg-white/80 transition group">
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-sky-100/90 text-sky-800">${escapeHtml(ref.tag)}</span>
+            <i data-lucide="external-link" class="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-600 transition"></i>
+          </div>
+          <h3 class="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-sky-800 transition">${escapeHtml(ref.title)}</h3>
+          <p class="text-[11px] font-medium text-cyan-800 mt-0.5">${escapeHtml(ref.authors)}</p>
+          <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">${escapeHtml(ref.note)}</p>
+        </a>
+      `).join("");
+      if (window.lucide) lucide.createIcons();
+    }
+
+    // ==================== EVENT HANDLERS ====================
+    function switchTab(tabName) {
+      state.activeTab = tabName;
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      const activePanel = document.getElementById(`tab-${tabName}`);
+      if (activePanel) activePanel.classList.remove("hidden");
+
+      document.querySelectorAll(".glass-nav-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+      });
+
+      if (tabName === "analytics" && state.lastResults) {
+        renderAnalytics(state.lastResults);
+      } else if (tabName === "architecture") {
+        renderArchitecture();
+      } else if (tabName === "references") {
+        renderReferences();
+      }
+    }
+
+    function exportRankedCSV() {
+      if (!state.lastResults || state.lastResults.candidates.length === 0) {
+        showToast("No candidates to export.", "error");
+        return;
+      }
+      const headers = ["Rank", "Candidate", "Role", "Hybrid Score (%)", "TF-IDF Cosine", "Semantic Cosine", "Skill Match (%)", "Matched Skills", "Missing Skills"];
+      const rows = state.lastResults.candidates.map((c, idx) => [
+        idx + 1,
+        `"${displayName(c, idx).replace(/"/g, '""')}"`,
+        `"${c.role.replace(/"/g, '""')}"`,
+        c.hybridPct,
+        c.tfidfCos.toFixed(4),
+        c.semanticCos.toFixed(4),
+        c.skillPct,
+        `"${c.matchedSkills.map(s => s.name).join("; ")}"`,
+        `"${c.missingSkills.map(s => s.name).join("; ")}"`
+      ]);
+      const csv = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "cryoscreen_ranked_candidates.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Exported ranked shortlist CSV.");
+    }
+
+    function handleFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length) return;
+      let loaded = 0;
+      files.forEach(file => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || "").trim();
+          if (!text) return;
+          const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[_\-]+/g, " ");
+          const newCand = {
+            id: `cand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            name: baseName || "Uploaded Candidate",
+            role: "Uploaded Resume",
+            email: "",
+            text
+          };
+          state.resumes.push(newCand);
+          state.selectedCandidateId = newCand.id;
+          loaded++;
+          if (loaded === files.length) {
+            renderAll();
+            showToast(`Indexed ${loaded} uploaded resume${loaded > 1 ? "s" : ""}.`);
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    function openPasteModal() {
+      const modal = document.getElementById("paste-modal");
+      modal.classList.remove("hidden");
+      modal.classList.add("flex");
+      document.getElementById("modal-name").focus();
+    }
+
+    function closePasteModal() {
+      const modal = document.getElementById("paste-modal");
+      modal.classList.add("hidden");
+      modal.classList.remove("flex");
+      document.getElementById("modal-name").value = "";
+      document.getElementById("modal-role").value = "";
+      document.getElementById("modal-text").value = "";
+    }
+
+    function initApp() {
+      // Initial JD text
+      const jdInput = document.getElementById("jd-input");
+      jdInput.value = state.jobDescription;
+
+      // Tab buttons
+      document.querySelectorAll(".glass-nav-btn").forEach(btn => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      });
+
+      // JD Presets
+      document.querySelectorAll(".jd-preset-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const key = btn.dataset.jdPreset;
+          if (!JD_PRESETS[key]) return;
+          state.activePreset = key;
+          state.jobDescription = JD_PRESETS[key].text;
+          jdInput.value = state.jobDescription;
+
+          document.querySelectorAll(".jd-preset-btn").forEach(b => {
+            const isActive = b.dataset.jdPreset === key;
+            b.className = isActive
+              ? "jd-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-100/90 text-sky-800 border border-sky-200 hover:bg-sky-200/70 transition"
+              : "jd-preset-btn px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/70 text-slate-600 border border-slate-200/80 hover:bg-sky-50 transition";
+          });
+          renderAll();
+          showToast(`Loaded "${JD_PRESETS[key].title}" job description.`);
+        });
+      });
+
+      // Live JD Editing
+      jdInput.addEventListener("input", e => {
+        state.jobDescription = e.target.value;
+        renderAll();
+      });
+
+      // Weight Sliders
+      ["tfidf", "semantic", "skills"].forEach(key => {
+        const slider = document.getElementById(`weight-${key}`);
+        slider.addEventListener("input", e => {
+          state.weights[key] = Number(e.target.value);
+          renderAll();
+        });
+      });
+
+      // Blind Screening Mode Toggle
+      const blindToggle = document.getElementById("blind-mode-toggle");
+      const blindKnob = document.getElementById("blind-mode-knob");
+      blindToggle.addEventListener("click", () => {
+        state.blindMode = !state.blindMode;
+        blindToggle.setAttribute("aria-checked", String(state.blindMode));
+        blindToggle.classList.toggle("bg-cyan-600", state.blindMode);
+        blindToggle.classList.toggle("bg-slate-300", !state.blindMode);
+        blindKnob.classList.toggle("translate-x-5", state.blindMode);
+        blindKnob.classList.toggle("translate-x-0", !state.blindMode);
+        renderAll();
+        showToast(state.blindMode ? "Blind Screening Mode enabled (PII redacted)." : "Blind Screening Mode disabled.");
+      });
+
+      // Tier Filter
+      document.getElementById("tier-filter").addEventListener("change", e => {
+        state.tierFilter = e.target.value;
+        renderLeaderboard(state.lastResults);
+        if (window.lucide) lucide.createIcons();
+      });
+
+      // Candidate Leaderboard Delegation (Select & Delete)
+      document.getElementById("candidate-leaderboard").addEventListener("click", e => {
+        const delBtn = e.target.closest("[data-delete-cand]");
+        if (delBtn) {
+          e.stopPropagation();
+          const id = delBtn.dataset.deleteCand;
+          state.resumes = state.resumes.filter(r => r.id !== id);
+          renderAll();
+          showToast("Candidate removed from screening pool.");
+          return;
+        }
+        const card = e.target.closest("[data-select-cand]");
+        if (card) {
+          state.selectedCandidateId = card.dataset.selectCand;
+          renderLeaderboard(state.lastResults);
+          renderInspector(state.lastResults);
+          if (window.lucide) lucide.createIcons();
+        }
+      });
+
+      // Analytics Candidate Select
+      document.getElementById("analytics-candidate-select").addEventListener("change", e => {
+        state.selectedCandidateId = e.target.value;
+        renderAnalytics(state.lastResults);
+      });
+
+      // File Upload + Drag & Drop
+      const fileInput = document.getElementById("resume-file-input");
+      const dropzone = document.getElementById("dropzone");
+      fileInput.addEventListener("change", e => {
+        handleFiles(e.target.files);
+        e.target.value = "";
+      });
+      dropzone.addEventListener("dragover", e => {
+        e.preventDefault();
+        dropzone.classList.add("bg-sky-100/80", "border-sky-500");
+      });
+      dropzone.addEventListener("dragleave", () => {
+        dropzone.classList.remove("bg-sky-100/80", "border-sky-500");
+      });
+      dropzone.addEventListener("drop", e => {
+        e.preventDefault();
+        dropzone.classList.remove("bg-sky-100/80", "border-sky-500");
+        handleFiles(e.dataTransfer.files);
+      });
+
+      // Reset Samples & Export CSV
+      document.getElementById("reset-samples-btn").addEventListener("click", () => {
+        state.resumes = INITIAL_RESUMES.map(r => ({ ...r }));
+        state.selectedCandidateId = state.resumes[0].id;
+        renderAll();
+        showToast("Restored 4 sample candidate resumes.");
+      });
+      document.getElementById("export-csv-btn").addEventListener("click", exportRankedCSV);
+
+      // Paste Modal
+      document.getElementById("open-paste-modal-btn").addEventListener("click", openPasteModal);
+      document.getElementById("close-paste-modal-btn").addEventListener("click", closePasteModal);
+      document.getElementById("cancel-paste-modal-btn").addEventListener("click", closePasteModal);
+      document.getElementById("submit-paste-modal-btn").addEventListener("click", () => {
+        const name = document.getElementById("modal-name").value.trim() || `Candidate ${state.resumes.length + 1}`;
+        const role = document.getElementById("modal-role").value.trim() || "Applicant";
+        const text = document.getElementById("modal-text").value.trim();
+        if (text.length < 20) {
+          showToast("Please paste at least a short resume summary or skill list.", "error");
+          return;
+        }
+        const newCand = {
+          id: `cand-${Date.now()}`,
+          name,
+          role,
+          email: "",
+          text
+        };
+        state.resumes.push(newCand);
+        state.selectedCandidateId = newCand.id;
+        closePasteModal();
+        renderAll();
+        showToast(`Added and scored ${name}.`);
+      });
+
+      // Architecture Pipeline Stepper Delegation
+      document.getElementById("pipeline-steps").addEventListener("click", e => {
+        const btn = e.target.closest("[data-pipeline-stage]");
+        if (!btn) return;
+        state.activePipelineStage = Number(btn.dataset.pipelineStage);
+        renderArchitecture();
+      });
+
+      // Code Tabs & Copy Button
+      document.querySelectorAll(".code-tab-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          state.activeCodeTab = btn.dataset.codeTab;
+          document.querySelectorAll(".code-tab-btn").forEach(b => {
+            const active = b.dataset.codeTab === state.activeCodeTab;
+            b.className = active
+              ? "code-tab-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-sky-100 text-sky-800 border border-sky-200"
+              : "code-tab-btn px-3 py-1.5 rounded-xl text-xs font-medium bg-white/70 text-slate-600 border border-slate-200";
+          });
+          document.getElementById("python-code-block").textContent = PYTHON_SNIPPETS[state.activeCodeTab];
+        });
+      });
+
+      document.getElementById("copy-code-btn").addEventListener("click", () => {
+        const code = PYTHON_SNIPPETS[state.activeCodeTab] || "";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(() => showToast("Copied Python snippet to clipboard.")).catch(() => fallbackCopy(code));
+        } else {
+          fallbackCopy(code);
+        }
+      });
+
+      function fallbackCopy(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        showToast("Copied Python snippet to clipboard.");
+      }
+
+      // Initial render
+      renderArchitecture();
+      renderReferences();
+      renderAll();
+    }
+
+    window.addEventListener("DOMContentLoaded", initApp);
+  </script>
+</body>
+</html>
